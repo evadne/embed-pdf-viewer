@@ -14,6 +14,8 @@ const { values } = parseArgs({
     page: { type: 'string' },
     'control-only': { type: 'boolean' },
     'idle-ms': { type: 'string', default: '0' },
+    'inspect-signatures': { type: 'boolean' },
+    'expect-annotation': { type: 'string' },
     'check-certification': { type: 'boolean' },
     'cross-origin': { type: 'boolean' },
     'require-partial': { type: 'boolean' },
@@ -262,21 +264,53 @@ try {
         http: requests.filter((r) => r.mode === mode),
         preflights: preflights.filter((r) => r.mode === mode),
       };
-      if (values['check-certification']) {
+      if (values['expect-annotation']) {
+        const annotation = await page.evaluate(async () => {
+          const notes = window.element.viewer.get('annotation');
+          try {
+            const { annotation } = await notes.create(0, {
+              subtype: 'square',
+              box: { x: 12, y: 24, width: 36, height: 48 },
+              interiorColor: '#ffcc00',
+            });
+            const rect = notes.get(annotation.ref).rect;
+            await notes.delete(annotation.ref);
+            return { allowed: true, rect };
+          } catch (error) {
+            return { allowed: false, code: error.code, message: error.message };
+          }
+        });
+        assert.ok(['allow', 'deny'].includes(values['expect-annotation']));
+        assert.equal(
+          annotation.allowed,
+          values['expect-annotation'] === 'allow',
+          JSON.stringify(annotation),
+        );
+        if (!annotation.allowed) assert.equal(annotation.code, 'permission-denied');
+        report.modes[mode].annotation = annotation;
+      }
+      if (values['check-certification'] || values['inspect-signatures']) {
         const certificate = await page.evaluate(async () => {
           const signatures = window.element.viewer.get('signature');
           await signatures.refresh();
+          const snapshot = signatures.getSnapshot();
           return {
+            chainValid: snapshot.chainValid,
+            revisions: snapshot.revisions,
             protection: signatures.getProtection(),
             signed: signatures.listSignatures().filter((signature) => signature.signed).length,
           };
         });
-        assert.ok(certificate.signed > 0, 'no signed field found in the supplied fixture');
-        assert.ok(
-          certificate.protection?.enforced != null && certificate.protection.certification != null,
-          'a certified fixture must constrain editing',
-        );
+        if (values['check-certification']) {
+          assert.ok(certificate.signed > 0, 'no signed field found in the supplied fixture');
+          assert.ok(
+            certificate.protection?.enforced != null &&
+              certificate.protection.certification != null,
+            'a certified fixture must constrain editing',
+          );
+        }
         report.modes[mode].certificate = certificate;
+        report.modes[mode].afterSignatureRead = transfer();
         if (mode !== 'control') assert.deepEqual(certificate, report.modes.control.certificate);
       }
       if (mode !== 'control') {
