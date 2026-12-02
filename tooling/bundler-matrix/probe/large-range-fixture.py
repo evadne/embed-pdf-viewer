@@ -48,5 +48,5 @@ with tempfile.TemporaryDirectory() as temp:
         for offset in offsets[1:]:
             pdf.write(f"{offset:010d} 00000 n \n".encode())
         pdf.write(f"trailer\n<</Size {len(offsets)} /Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n".encode())
-    subprocess.run(["qpdf", "--stream-data=preserve", "--linearize", source, args.output], check=True)
+    subprocess.run(["qpdf", "--stream-data=preserve", "--deterministic-id", "--linearize", source, args.output], check=True)
     subprocess.run(["qpdf", "--check-linearization", args.output], check=True)
