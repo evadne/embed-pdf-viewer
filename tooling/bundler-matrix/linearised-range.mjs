@@ -13,6 +13,7 @@ const { values } = parseArgs({
     pdf: { type: 'string' },
     page: { type: 'string' },
     'control-only': { type: 'boolean' },
+    'cross-origin': { type: 'boolean' },
     'require-partial': { type: 'boolean' },
   },
 });
@@ -34,13 +35,17 @@ const contentTypes = {
   '.png': 'image/png',
 };
 const requests = [];
+const preflights = [];
+const etag = '"fixture-' + size + '"';
 const html = `<!doctype html><meta charset="utf-8">
 <style>html,body,#viewer{margin:0;width:100%;height:100%;overflow:hidden}</style>
 <div id="viewer"></div>
 <script type="module">
 import EmbedPDF from '/dist/embedpdf.js';
 const mode = location.search.slice(1);
-const url = new URL('/fixture.pdf?' + mode, location.href).href;
+const source = new URL('/fixture.pdf?' + mode, location.href);
+if (${Boolean(values['cross-origin'])}) source.hostname = 'localhost';
+const url = source.href;
 window.pictures = new Map();
 window.errors = [];
 window.element = EmbedPDF.init({
@@ -87,7 +92,25 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/fixture.pdf') {
       const mode = url.search.slice(1);
-      const etag = '"fixture-' + size + '"';
+      if (values['cross-origin']) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Accept-Ranges');
+      }
+      if (req.method === 'OPTIONS') {
+        preflights.push({ mode, headers: req.headers['access-control-request-headers'] });
+        res
+          .writeHead(204, {
+            'Access-Control-Allow-Methods': 'GET, HEAD',
+            'Access-Control-Allow-Headers': 'Range, If-Match',
+            'Access-Control-Max-Age': '600',
+          })
+          .end();
+        return;
+      }
+      if (req.headers['if-match'] && req.headers['if-match'] !== etag) {
+        res.writeHead(412).end();
+        return;
+      }
       const rawRange = req.headers.range;
       const match = /^bytes=(\d+)-(\d*)$/.exec(rawRange || '');
       const ranged =
@@ -111,6 +134,7 @@ const server = createServer(async (req, res) => {
         mode,
         method: req.method,
         requested: rawRange ?? null,
+        ifMatch: req.headers['if-match'] ?? null,
         status,
         start,
         end,
@@ -155,7 +179,13 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 let browser;
-const report = { fixture: basename(pdf), size, laterPage: later + 1, modes: {} };
+const report = {
+  fixture: basename(pdf),
+  size,
+  laterPage: later + 1,
+  crossOrigin: Boolean(values['cross-origin']),
+  modes: {},
+};
 try {
   browser = await chromium.launch(
     process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
@@ -217,6 +247,7 @@ try {
         last,
         afterReadback: transfer(),
         http: requests.filter((r) => r.mode === mode),
+        preflights: preflights.filter((r) => r.mode === mode),
       };
       if (mode !== 'control') {
         assert.deepEqual(
@@ -232,6 +263,17 @@ try {
       }
       if (mode === 'range') {
         assert.ok(first.atPaint.ranges > 0, 'viewer never used the range route');
+        const partial = requests.filter((r) => r.mode === mode && r.status === 206);
+        assert.ok(
+          partial.slice(1).every((r) => r.ifMatch === etag),
+          'later ranges must pin the validator',
+        );
+        if (values['cross-origin'] && partial.length > 1) {
+          assert.ok(
+            preflights.some((r) => r.mode === mode && r.headers?.includes('if-match')),
+            'missing validator preflight',
+          );
+        }
         if (values['require-partial'])
           assert.ok(first.atPaint.unique < size, 'first paint required complete file');
       }
