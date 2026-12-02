@@ -32,6 +32,8 @@ import type {
  * additionally `doc.sign.certify`; `addValidationInfo` rides `doc.sign`.
  */
 export interface DocumentSignaturesService {
+  /** An immutable opening observation. A viewer may defer reading the file's revision history until asked. */
+  readonly emptyFieldsAtOpen?: true;
   /** Revisions, every signature field with its signed state, and the protection in force. */
   list(): AbortablePromise<SignatureSnapshot>;
 

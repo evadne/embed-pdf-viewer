@@ -126,7 +126,7 @@ function withCompletedSignature(
 }
 
 /** Events that change which signature fields exist; the snapshot lists fields, so it is re-read. */
-const FIELD_SET_EVENTS: ReadonlySet<DocumentEvent['type']> = new Set([
+export const FIELD_SET_EVENTS: ReadonlySet<DocumentEvent['type']> = new Set([
   'forms.created',
   'forms.deleted',
   'forms.widgetAdded',

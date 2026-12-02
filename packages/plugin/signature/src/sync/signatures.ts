@@ -13,6 +13,7 @@ import type { DocumentEvent, DocumentProtection } from '@embedpdf/engine-core/ru
 
 import {
   completeResultOf,
+  FIELD_SET_EVENTS,
   emptySignatureRecord,
   foldSignatureEvent,
   hasSignedField,
@@ -51,6 +52,7 @@ export function createSignaturesMirror(
 
   const mirror: Mirror<SignatureRecord> = ctx.mirror<SignatureRecord>({
     name: 'signatures',
+    ...(ctx.doc.signatures?.emptyFieldsAtOpen ? { onDemand: true } : {}),
     initial: emptySignatureRecord,
     // The engine's snapshot says nothing about a parked signing: a load
     // keeps the one the events announced, unless the engine disowned it.
@@ -95,6 +97,15 @@ export function createSignaturesMirror(
     },
     connect(): void {
       ctx.listen(ctx.doc.events, (event) => {
+        if (
+          ctx.doc.signatures?.emptyFieldsAtOpen &&
+          mirror.getStatus() === 'idle' &&
+          FIELD_SET_EVENTS.has(event.type)
+        ) {
+          void mirror.ensureLoaded().catch(() => {
+            /* The mirror exposes the failed load in its status. */
+          });
+        }
         const judgedAgain =
           WORKING_COPY_EDITS.has(event.type) || event.type === VALIDATION_DATA_ADDED;
         if (judgedAgain && hasSignedField(mirror.get().snapshot)) revalidateSoon();

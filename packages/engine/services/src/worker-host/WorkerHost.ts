@@ -10,6 +10,7 @@ import {
   EngineError,
   PermissionDenied,
   changeFingerprint,
+  deriveProtection,
   deserializeError,
   isKeptRefusal,
   isSkippedItem,
@@ -970,6 +971,9 @@ export class WorkerHost {
       });
     }
     try {
+      const noSignatureFields =
+        req.kind === 'open.rangeUrl' &&
+        new SignatureReader(this.runtime, session).hasNoRangeFields();
       const opened = wirePack({
         tag: 'open' as const,
         docId: req.docId,
@@ -977,7 +981,8 @@ export class WorkerHost {
           session,
           req.password ?? '',
         ),
-        protection: this.probeProtection(session),
+        protection: noSignatureFields ? deriveProtection([]) : this.probeProtection(session),
+        ...(noSignatureFields ? { emptySignatureFieldsAtOpen: true as const } : {}),
         ...(req.reserveObjectNumbers
           ? { objectNumbers: session.reserveObjectNumbers(req.reserveObjectNumbers) }
           : {}),

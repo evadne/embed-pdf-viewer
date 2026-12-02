@@ -1728,6 +1728,8 @@ export type WorkerResultPayload<C extends Coordinates = PageCoordinates> =
       security: DocumentSecurityProbeInfo;
       /** What the document's signatures forbid; `null` when unsigned or not probed (a locked open). */
       protection?: DocumentProtection | null;
+      /** A byte-range open whose reconciled native form model contained zero fields. */
+      emptySignatureFieldsAtOpen?: true;
       /** A locked open whose password was given and wrong. */
       passwordRejected?: boolean;
       /** The numbers `reserveObjectNumbers` asked for; absent for a locked open. */

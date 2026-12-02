@@ -65,6 +65,7 @@ import type { JobQueue, WorkerQueue } from '../worker/WorkerQueue';
  * differ only in the facts their calls carry, over this one state.
  */
 interface OpenDocument {
+  readonly emptySignatureFieldsAtOpen?: true;
   readonly id: string;
   readonly queue: WorkerQueue;
   readonly imageEncoder: LocalImageEncoder;
@@ -126,6 +127,7 @@ export class LocalDocumentHandle implements LocalDocumentHandleContract {
     objectNumbers?: ObjectNumberRange,
     /** Told when the engine's fonts change: this document's joins while it is open. */
     engineFontListeners?: Set<() => void>,
+    emptySignatureFieldsAtOpen?: true,
   ): LocalDocumentHandle {
     let closed = false;
     const isClosed = () => closed;
@@ -138,6 +140,7 @@ export class LocalDocumentHandle implements LocalDocumentHandleContract {
     const engineFontsChanged = () => publisher.publishFact({ type: 'fonts.changed' });
     engineFontListeners?.add(engineFontsChanged);
     const doc: OpenDocument = {
+      emptySignatureFieldsAtOpen,
       id,
       queue,
       imageEncoder,
@@ -205,7 +208,14 @@ export class LocalDocumentHandle implements LocalDocumentHandleContract {
       (change, options) => this.apply(change, options),
     );
     this.redaction = new LocalDocumentRedactionService(id, queue, view, guard, publisher);
-    this.signatures = new LocalDocumentSignaturesService(id, queue, view, guard, publisher);
+    this.signatures = new LocalDocumentSignaturesService(
+      id,
+      queue,
+      view,
+      guard,
+      publisher,
+      doc.emptySignatureFieldsAtOpen,
+    );
     this.changes = new LocalDocumentChanges(id, queue, view, guard, publisher);
   }
 

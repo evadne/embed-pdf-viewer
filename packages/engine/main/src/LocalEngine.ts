@@ -313,6 +313,7 @@ export class LocalEngine implements LocalEngineContract {
         this.renderPolicy,
         payload.objectNumbers,
         this.engineFontListeners,
+        payload.emptySignatureFieldsAtOpen && guard.can('doc.forms.read') ? true : undefined,
       );
       if (payload.passwordRejected) handle.security.markPasswordRejected();
       return handle;

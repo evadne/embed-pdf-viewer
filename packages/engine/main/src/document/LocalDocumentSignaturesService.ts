@@ -42,6 +42,7 @@ export class LocalDocumentSignaturesService implements DocumentSignaturesService
     private readonly view: DocClosedView,
     private readonly guard: ScopeGuard,
     private readonly publisher: SessionEventPublisher,
+    readonly emptyFieldsAtOpen?: true,
   ) {}
 
   list(): AbortablePromise<SignatureSnapshot> {

@@ -64,6 +64,25 @@ you turn them on. Turn features on or off with `features`, by the name in the fi
 | `outline`     | The document's table of contents                                                             | yes               | [Panels](https://www.embedpdf.com/docs/viewer/vanilla/customize/panels)                                     |
 | `documents`   | Open other files (with the local engine), download, print, several documents in tabs         | yes               | [Documents](https://www.embedpdf.com/docs/viewer/vanilla/documents)                                         |
 
+## Experimental HTTP range source
+
+On this branch the local viewer can give PDFium random access to an HTTP resource.
+
+```js
+EmbedPDF.init({
+  target: '#viewer',
+  src: { kind: 'rangeUrl', url: new URL('/files/report.pdf', location.href).href },
+});
+```
+
+The dedicated PDFium worker reads 64 KiB blocks into an 8 MiB cache. Opening a page, zooming, editing or inspecting signatures can trigger further reads. The source may be an ordinary PDF or a linearised one. Ordinary string URLs still use the viewer's configured fetch. Use a URL the worker can access directly when selecting the experimental input. A main-thread fetch hook that attaches a bearer token does not authorise the worker's requests.
+
+Serve stable identity-encoded bytes, HTTP 206, an accurate Content-Range and a strong ETag. Subsequent requests pin that validator with If-Match. For another origin, allow GET and the Range and If-Match request headers and expose Content-Range and ETag through CORS. A server that answers the initial request with 200 supplies the whole document once. A partial response without a strong validator requires a separate full GET. A changed or malformed subsequent response invalidates the open source.
+
+The editor checks the reconciled form model at open. Any field, including a page-only widget recovered as a field, keeps the usual digital-signature inspection. When that model contains zero fields, the signature plugin can leave its revision-history snapshot idle. Calling `viewer.get('signature').refresh()` explicitly loads it. The worker continues to provide the full snapshot on `doc.signatures.list()`. A change to the field set activates the plugin's normal inspection. Opening a document with fields or requesting its complete history can consequently require the whole file.
+
+The [Chromium qualification](../../../tooling/bundler-matrix/README.md#linearised-pdf-range-loading) measures PDF transfer separately at the first picture, while idle and after navigation. It includes a reproducible large-file generator.
+
 ## Documentation
 
 - [Quick start](https://www.embedpdf.com/docs/viewer/vanilla/quick-start): Install the viewer, show a PDF, give it your color and your own button, put your own component in the toolbar, and talk to it from code.
