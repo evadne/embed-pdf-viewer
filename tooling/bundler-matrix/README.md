@@ -105,3 +105,22 @@ beside that policy:
 Inline scripts in the build's own `index.html` (Parcel's import map, Next's
 bootstrap) are allowed by their hashes, as a static host lists them. The `CSP`
 column shows each row's `worker-src` and these additions.
+
+## Linearised PDF range loading
+
+Build the viewer and run the browser probe against a linearised, multipage PDF. Supply the one-based number of a later page to navigate to.
+
+```sh
+qpdf --linearize original.pdf /tmp/linearised.pdf
+qpdf --check-linearization /tmp/linearised.pdf
+node tooling/bundler-matrix/linearised-range.mjs --dist packages/viewer/main/dist --pdf /tmp/linearised.pdf --page 5
+```
+
+The probe starts a local HTTP server. It opens the viewer in independent Chromium contexts for the ordinary full-file URL, the range source with HTTP 206 responses, and the range source with a server that always returns HTTP 200. It waits for the stage to display a picture of the first and requested pages. It then renders each at the same width and compares the decoded RGBA pixels with the full-file control. The JSON report gives the count of PDF bytes supplied by the server, the number of unique bytes, and the actual requests. Byte counts at each milestone are sampled when the browser probe observes the stage picture. Its elapsed time includes local viewer and worker startup.
+
+Add `--require-partial` to require that first paint precedes complete transfer. Use `--control-only` to run a stock build. `CHROMIUM_PATH` selects a local browser executable. For a reproducible 128 MiB specimen with a light first page and 32 independent image pages, run the generator with Python 3.9+ and qpdf.
+
+```sh
+python3 tooling/bundler-matrix/probe/large-range-fixture.py /tmp/large-linearised.pdf
+node tooling/bundler-matrix/linearised-range.mjs --dist packages/viewer/main/dist --pdf /tmp/large-linearised.pdf --page 31 --require-partial
+```
