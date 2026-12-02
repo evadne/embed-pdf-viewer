@@ -24,7 +24,7 @@ function baseOpenError(
 
 interface BaseEntry {
   key: string;
-  kind: 'memory' | 'file';
+  kind: 'memory' | 'file' | 'range';
   path?: string;
   basePtr: Ptr;
   refs: number;
@@ -84,16 +84,30 @@ export class BaseDocumentRegistry {
     /** A verified SHA-256 (hex) of the file; spares the runtime a full hashing pass. */
     knownSha256?: string;
   }): AcquiredBaseDocument {
+    return this.acquireAccessBase({
+      ...opts,
+      kind: 'file',
+      open: () => this.runtime.fileAccess.fromNodeFile(opts.path),
+    });
+  }
+
+  acquireAccessBase(opts: {
+    key: string;
+    kind: 'file' | 'range';
+    path?: string;
+    password?: string | null;
+    knownSha256?: string;
+    open: () => PdfFileAccessHandle;
+  }): AcquiredBaseDocument {
     const existing = this.retain(opts.key);
     if (existing) return existing;
 
     const { fn } = this.runtime;
     const stack = new CloseStack();
-    let access: PdfFileAccessHandle | null = null;
 
     try {
-      access = this.runtime.fileAccess.fromNodeFile(opts.path);
-      stack.push(() => access?.close());
+      const access = opts.open();
+      stack.push(() => access.close());
       const basePtr = fn.EPDF_LoadBaseDocument(access.ptr, opts.password ?? '');
       if (!basePtr) {
         throw baseOpenError(this.runtime, opts.password);
@@ -103,7 +117,7 @@ export class BaseDocumentRegistry {
       this.supplyKnownSha(basePtr, opts.knownSha256);
       return this.insert({
         key: opts.key,
-        kind: 'file',
+        kind: opts.kind,
         path: opts.path,
         basePtr,
         refs: 1,

@@ -7,6 +7,7 @@ import type {
   Signature,
   SignatureSnapshot,
 } from '@embedpdf/engine-core/runtime';
+import { acquireFormModel } from '../forms/internal/formModelCache';
 import { formWidget } from '@embedpdf/engine-core/runtime';
 import { EngineError, EngineErrorCode, deriveProtection } from '@embedpdf/engine-core/runtime';
 import type { PdfRuntimeModule, Ptr } from '@embedpdf/engine-runtime';
@@ -62,6 +63,20 @@ export class SignatureReader {
 
   /** The protection alone, for the open probe and the form write guard. */
   readProtection(): DocumentProtection {
+    // Both native models enumerate the reconciled field tree, including orphan
+    // page widgets. With zero fields the signature model has zero records.
+    // Preserve its normal revision-chain analysis for every other case.
+    if (this.session.source?.base?.kind === 'range') {
+      let fieldCount: number | undefined;
+      try {
+        fieldCount = this.runtime.fn.EPDFForm_CountFields(
+          acquireFormModel(this.runtime, this.session),
+        );
+      } catch {
+        // An unavailable form model tells us nothing about signatures.
+      }
+      if (fieldCount === 0) return deriveProtection([]);
+    }
     const model = acquireSignatureModel(this.runtime, this.session);
     return deriveProtection(readSignaturesFromModel(this.runtime, model));
   }

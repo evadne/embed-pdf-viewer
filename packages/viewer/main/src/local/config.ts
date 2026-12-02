@@ -4,7 +4,7 @@
  * below is meaningless anywhere the built-in engine was not imported.
  */
 import type { LocalEngineRecipeOptions } from '@embedpdf/engine';
-import type { Engine, EngineFactory } from '@embedpdf/engine-core/runtime';
+import type { Engine, EngineFactory, OpenInputRangeUrl } from '@embedpdf/engine-core/runtime';
 
 import type { DocumentSrc, MountTarget, ViewerConfigBase } from '../kernel';
 
@@ -31,7 +31,10 @@ export type LocalEngineConfig = Omit<LocalEngineRecipeOptions, 'fonts'>;
  * bag. (On the engine-agnostic door the same name means something stricter —
  * see ../doors/core.ts.)
  */
-export interface ViewerConfig<AppState = any> extends ViewerConfigBase<DocumentSrc, AppState> {
+export interface ViewerConfig<AppState = any> extends ViewerConfigBase<
+  DocumentSrc | OpenInputRangeUrl,
+  AppState
+> {
   /**
    * The engine seam. Omit for the built-in local engine with its defaults;
    * pass a {@link LocalEngineConfig} to configure it (self-hosted wasm,

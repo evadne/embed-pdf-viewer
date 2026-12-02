@@ -1,3 +1,4 @@
+import { openHttpPdf } from '../document-session/lifecycle/HttpRangeFile';
 import type {
   MeasureViewportsWorkerRequest,
   MeasureSetScaleWorkerRequest,
@@ -519,7 +520,13 @@ export class WorkerHost {
     // before the layer is saved, or below when the write had nothing to do,
     // and any throw before then aborts it, leaving the document as it was.
     const transacted = this.transactedSession(msg);
+    const requestKey =
+      'docId' in msg
+        ? sessionKey(msg.docId, 'layerName' in msg ? msg.layerName : undefined)
+        : undefined;
     try {
+      if (requestKey !== undefined && msg.effect !== 'close')
+        this.sessions.get(requestKey)?.assertSourceReadable?.();
       // A parked signing candidate freezes the session: every mutating kind
       // is refused at dispatch, before any native write, until the signing
       // completes or is cancelled. Reads keep seeing the live document, which the
@@ -539,6 +546,7 @@ export class WorkerHost {
         transacted.raiseLastObjectNumber(msg.objectNumberFloor - 1);
       }
       switch (msg.kind) {
+        case 'open.rangeUrl':
         case 'open.fatMem':
         case 'open.layerMemBase':
         case 'open.layerFileBase':
@@ -797,6 +805,7 @@ export class WorkerHost {
             `unknown request kind: ${(msg as WorkerRequest).kind}`,
           );
       }
+      if (requestKey !== undefined) this.sessions.get(requestKey)?.assertSourceReadable?.();
       if (transacted?.inTransaction()) transacted.commitTransaction();
       this.resolve(msg, resultPack);
     } catch (err) {
@@ -880,7 +889,7 @@ export class WorkerHost {
   }
 
   private handleOpen(req: OpenWorkerRequest): WirePack<WorkerResultPayload<PdfCoordinates>> {
-    const key = sessionKey(req.docId, req.kind === 'open.fatMem' ? undefined : req.layerName);
+    const key = sessionKey(req.docId, 'layerName' in req ? req.layerName : undefined);
     if (this.sessions.has(key)) {
       throw new EngineError(EngineErrorCode.InvalidArg, `document session already open: ${key}`);
     }
@@ -895,6 +904,23 @@ export class WorkerHost {
     if (req.kind === 'open.fatMem') {
       const bytes = new Uint8Array(req.bytes);
       load = (password) => this.openBytesAsLayer(session, bytes, password);
+    } else if (req.kind === 'open.rangeUrl') {
+      load = (password) => {
+        const file = openHttpPdf(this.runtime, req.url);
+        if (file instanceof Uint8Array) {
+          this.openBytesAsLayer(session, file, password);
+          return;
+        }
+        session.assertSourceReadable = file.assertReadable;
+        const base = this.baseDocuments.acquireAccessBase({
+          key: `range-open:${generateUuid()}`,
+          kind: 'range',
+          password,
+          open: () => file,
+        });
+        session.openFromHandle(openLayerDocument(this.runtime, base, { kind: 'fresh' }, password));
+        session.persistLayerArtifact = false;
+      };
     } else if (req.kind === 'open.layerMemBase') {
       const baseBytes = new Uint8Array(req.baseBytes);
       load = (password) => {
@@ -932,6 +958,7 @@ export class WorkerHost {
       // client handle comes up locked (`security.passwordPrompt` is
       // `'required'`, `incorrect` when a password was given and wrong); a
       // later `document.checkPasswordPermissions` performs the actual load.
+      session.assertSourceReadable?.();
       if (!isPasswordOpenError(error)) throw error;
       session.parkLocked(load);
       this.sessions.set(key, session);
@@ -942,20 +969,29 @@ export class WorkerHost {
         ...(req.password ? { passwordRejected: true } : {}),
       });
     }
-    this.sessions.set(key, session);
-    return wirePack({
-      tag: 'open',
-      docId: req.docId,
-      security: new SecurityReader(this.runtime).checkPasswordPermissions(
-        session,
-        req.password ?? '',
-      ),
-      protection: this.probeProtection(session),
-      ...(req.reserveObjectNumbers
-        ? { objectNumbers: session.reserveObjectNumbers(req.reserveObjectNumbers) }
-        : {}),
-      lastObjectNumber: session.lastObjectNumber(),
-    });
+    try {
+      const opened = wirePack({
+        tag: 'open' as const,
+        docId: req.docId,
+        security: new SecurityReader(this.runtime).checkPasswordPermissions(
+          session,
+          req.password ?? '',
+        ),
+        protection: this.probeProtection(session),
+        ...(req.reserveObjectNumbers
+          ? { objectNumbers: session.reserveObjectNumbers(req.reserveObjectNumbers) }
+          : {}),
+        lastObjectNumber: session.lastObjectNumber(),
+      });
+      session.assertSourceReadable?.();
+      this.sessions.set(key, session);
+      return opened;
+    } catch (error) {
+      disposeFormModel(this.runtime, session);
+      disposeSignatureModel(this.runtime, session);
+      session.close();
+      throw error;
+    }
   }
 
   /**

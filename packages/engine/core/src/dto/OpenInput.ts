@@ -24,6 +24,13 @@ export interface OpenInputBytes {
   bytes: Uint8Array | ArrayBuffer;
 }
 
+// An explicit opt-in for the local PDFium worker. Ordinary URL inputs retain their fetch policy.
+export interface OpenInputRangeUrl {
+  kind: 'rangeUrl';
+  id?: string;
+  url: string;
+}
+
 export type OpenInputLayerSource =
   | { kind: 'fresh' }
   | { kind: 'artifact'; bytes: Uint8Array | ArrayBuffer };
@@ -159,6 +166,7 @@ export interface OpenInputLayerFile {
 }
 
 export type OpenInput =
+  | OpenInputRangeUrl
   | OpenInputBytes
   | OpenInputLayerBytes
   | OpenInputLayerFile

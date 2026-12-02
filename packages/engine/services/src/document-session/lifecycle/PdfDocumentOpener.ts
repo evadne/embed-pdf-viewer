@@ -16,7 +16,7 @@ export type OpenedPdfDocumentKind = 'fat-memory' | 'layer';
  * bytes: they are what a candidate reopens over the same base.
  */
 export type BaseSource =
-  | { readonly kind: 'memory'; readonly key: string }
+  | { readonly kind: 'memory' | 'range'; readonly key: string }
   | { readonly kind: 'file'; readonly key: string; readonly path: string };
 
 export interface DocumentSource {
@@ -34,7 +34,7 @@ export interface OpenedPdfDocument {
 
 export interface AcquiredBaseDocument {
   readonly key: string;
-  readonly kind: 'memory' | 'file';
+  readonly kind: 'memory' | 'file' | 'range';
   /** File bases only. */
   readonly path?: string;
   readonly basePtr: Ptr;
@@ -158,7 +158,7 @@ export function openLayerDocument(
     const baseSource: BaseSource =
       base.kind === 'file' && base.path !== undefined
         ? { kind: 'file', key: base.key, path: base.path }
-        : { kind: 'memory', key: base.key };
+        : { kind: base.kind === 'range' ? 'range' : 'memory', key: base.key };
     return {
       kind: 'layer',
       docPtr,

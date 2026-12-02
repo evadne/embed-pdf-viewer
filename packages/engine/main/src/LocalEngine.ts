@@ -138,8 +138,8 @@ export class LocalEngine implements LocalEngineContract {
       return AbortablePromise.rejectReason(error); // an invalid scope string
     }
 
-    if (input.kind === 'bytes') {
-      return this.openBytes(input, options);
+    if (input.kind === 'bytes' || input.kind === 'rangeUrl') {
+      return this.openDocument(input, options);
     }
 
     if (input.kind === 'layerBytes') {
@@ -153,7 +153,7 @@ export class LocalEngine implements LocalEngineContract {
     return AbortablePromise.rejectReason(
       new EngineError(
         EngineErrorCode.InvalidArg,
-        `local engine only supports OpenInput.kind === 'bytes', 'layerBytes' or 'layerFile' (got '${input.kind}')`,
+        `local engine only supports OpenInput.kind === 'bytes', 'rangeUrl', 'layerBytes' or 'layerFile' (got '${input.kind}')`,
       ),
     );
   }
@@ -202,35 +202,32 @@ export class LocalEngine implements LocalEngineContract {
     return this.openResult(submission, options);
   }
 
-  private openBytes(
-    input: Extract<OpenInput, { kind: 'bytes' }>,
+  private openDocument(
+    input: Extract<OpenInput, { kind: 'bytes' | 'rangeUrl' }>,
     options?: OpenOptions,
   ): AbortablePromise<LocalDocumentHandle> {
     const queue = this.queue;
     const password = options?.password ?? null;
-    const buffer = toArrayBuffer(input.bytes);
+    const source =
+      input.kind === 'bytes'
+        ? { kind: 'open.fatMem' as const, bytes: toArrayBuffer(input.bytes) }
+        : { kind: 'open.rangeUrl' as const, url: input.url };
     const docId = input.id ?? generateUuid();
     const signedDocumentPolicy = this.signedDocumentPolicy;
 
     const submission = queue.enqueue<WorkerResultPayload>({
-      // open() is the one current producer that actually carries a buffer.
-      // The buffer reference appears once in the payload and once in the
-      // transfer manifest — same object, marked for zero-copy move so the
-      // sender's `buffer.byteLength` becomes 0 after the transport hands
-      // it off to the worker.
       buildPack: (jobId: JobId) =>
         wirePack(
           {
-            kind: 'open.fatMem',
+            ...source,
             effect: 'open',
             jobId,
             docId,
-            bytes: buffer,
             password,
             signedDocumentPolicy,
             reserveObjectNumbers: OBJECT_NUMBER_POOL_SIZE,
           },
-          [buffer],
+          source.kind === 'open.fatMem' ? [source.bytes] : [],
         ),
     });
 

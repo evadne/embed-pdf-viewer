@@ -96,6 +96,7 @@ export type {
   LocalDocumentHandle,
   LocalPageHandle,
   OpenInput,
+  OpenInputRangeUrl,
   OpenInputBytes,
   OpenInputLayerBytes,
   OpenInputLayerFile,

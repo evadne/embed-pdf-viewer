@@ -110,6 +110,8 @@ export class DocumentSession {
    * loads; without it every page closes when its last holder releases it.
    */
   residency: PageResidency | null = null;
+  /** PDFium may recover from a failed file read; a failed HTTP representation must be reopened. */
+  assertSourceReadable?: () => void;
   /**
    * Whether writers honour what the document's signatures forbid (locked
    * fields, structural edits). Set at open from the engine option; the

@@ -178,6 +178,14 @@ export interface OpenFatMemoryWorkerRequest {
   reserveObjectNumbers?: number;
 }
 
+export interface OpenRangeUrlWorkerRequest extends Omit<
+  OpenFatMemoryWorkerRequest,
+  'kind' | 'bytes'
+> {
+  kind: 'open.rangeUrl';
+  url: string;
+}
+
 export type LayerOpenSource =
   | { kind: 'fresh' }
   | { kind: 'raw-delta'; bytes: ArrayBuffer }
@@ -248,6 +256,7 @@ export interface OpenLayerFileBaseWorkerRequest {
 }
 
 export type OpenWorkerRequest =
+  | OpenRangeUrlWorkerRequest
   | OpenFatMemoryWorkerRequest
   | OpenLayerMemoryBaseWorkerRequest
   | OpenLayerFileBaseWorkerRequest;

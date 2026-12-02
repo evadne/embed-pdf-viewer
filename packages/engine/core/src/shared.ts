@@ -9,6 +9,7 @@
 
 export type {
   OpenInput,
+  OpenInputRangeUrl,
   OpenInputBytes,
   OpenInputLayerBytes,
   OpenInputLayerSource,
