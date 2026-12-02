@@ -13,6 +13,8 @@ const { values } = parseArgs({
     pdf: { type: 'string' },
     page: { type: 'string' },
     'control-only': { type: 'boolean' },
+    'idle-ms': { type: 'string', default: '0' },
+    'check-certification': { type: 'boolean' },
     'cross-origin': { type: 'boolean' },
     'require-partial': { type: 'boolean' },
   },
@@ -25,7 +27,12 @@ const dist = await realpath(values.dist);
 const pdf = await realpath(values.pdf);
 const size = (await stat(pdf)).size;
 const later = Number(values.page) - 1;
-assert.ok(Number.isSafeInteger(later) && later > 0, '--page must be a later page');
+const idleMs = Number(values['idle-ms']);
+assert.ok(Number.isSafeInteger(idleMs) && idleMs >= 0, '--idle-ms must be a nonnegative integer');
+assert.ok(
+  Number.isSafeInteger(later) && later >= (values['check-certification'] ? 0 : 1),
+  'Supply a later page (or the only page for a certified fixture)',
+);
 const contentTypes = {
   '.js': 'text/javascript',
   '.wasm': 'application/wasm',
@@ -205,7 +212,7 @@ try {
     });
     try {
       await page.goto(origin + '/?' + mode);
-      const read = async (index) => {
+      const waitForPicture = async (index) => {
         await page.waitForFunction(
           (i) => {
             if (window.errors?.length) throw new Error(window.errors.join('\n'));
@@ -217,8 +224,10 @@ try {
           index,
           { timeout: 60000 },
         );
-        const atPaint = transfer();
-        const image = await page.evaluate(async (i) => {
+        return transfer();
+      };
+      const pixelsFor = async (index) =>
+        page.evaluate(async (i) => {
           const render = window.element.viewer.get('render');
           const picture = await render.renderPage(i, { width: 360, format: 'png' });
           const pixels = await createImageBitmap(await picture.blob());
@@ -234,21 +243,42 @@ try {
             sha256: Array.from(digest, (n) => n.toString(16).padStart(2, '0')).join(''),
           };
         }, index);
-        return { atPaint, image };
-      };
-      const first = await read(0);
+      const firstPaint = await waitForPicture(0);
+      if (idleMs > 0) await new Promise((resolve) => setTimeout(resolve, idleMs));
+      const beforeNavigation = transfer();
       await page.evaluate(
         (index) => window.element.viewer.get('stage').goToPage(index, { behavior: 'instant' }),
         later,
       );
-      const last = await read(later);
+      const laterPaint = await waitForPicture(later);
+      const first = { atPaint: firstPaint, image: await pixelsFor(0) };
+      const last = { atPaint: laterPaint, image: await pixelsFor(later) };
       report.modes[mode] = {
         first,
         last,
+        beforeNavigation,
+        idleMs,
         afterReadback: transfer(),
         http: requests.filter((r) => r.mode === mode),
         preflights: preflights.filter((r) => r.mode === mode),
       };
+      if (values['check-certification']) {
+        const certificate = await page.evaluate(async () => {
+          const signatures = window.element.viewer.get('signature');
+          await signatures.refresh();
+          return {
+            protection: signatures.getProtection(),
+            signed: signatures.listSignatures().filter((signature) => signature.signed).length,
+          };
+        });
+        assert.ok(certificate.signed > 0, 'no signed field found in the supplied fixture');
+        assert.ok(
+          certificate.protection?.enforced != null && certificate.protection.certification != null,
+          'a certified fixture must constrain editing',
+        );
+        report.modes[mode].certificate = certificate;
+        if (mode !== 'control') assert.deepEqual(certificate, report.modes.control.certificate);
+      }
       if (mode !== 'control') {
         assert.deepEqual(
           first.image,
